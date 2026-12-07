@@ -7,3 +7,5 @@ App de notícias em português, por tema (Brasil, Mundo, Política, Economia, Ge
 - `site/` é o app (PWA): pode ser instalado na tela inicial do celular.
 
 Para testar localmente: `node scripts/fetch-news.mjs && npx http-server site`.
+
+Site publicado: https://monteiro-dynamics.github.io/pulso-noticias/
