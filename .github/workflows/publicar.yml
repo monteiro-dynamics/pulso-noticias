@@ -27,9 +27,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Baixar notícias do Google Notícias
+      - id: pages
+        uses: actions/configure-pages@v5
+      - name: Baixar notícias e imagens
         run: node scripts/fetch-news.mjs
-      - uses: actions/configure-pages@v5
+        env:
+          PAGES_URL: ${{ steps.pages.outputs.base_url }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
