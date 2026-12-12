@@ -7,8 +7,8 @@ const sem = [...new Set(all.filter(x => !x.i).map(x => x.l))];
 const fails = [];
 const r = makeResolver({ trace: (k, u) => fails.push([k, u]) });
 const t = Date.now();
-const res = await r.resolve(sem.slice(0, 150));
-console.log('150 em', Date.now() - t, 'ms; achadas', Object.values(res).filter(v => v.i).length, JSON.stringify(r.why));
+const res = await r.resolve(sem.slice(0, 30));
+console.log('30 em', Date.now() - t, 'ms; achadas', Object.values(res).filter(v => v.i).length, JSON.stringify(r.why));
 const byU = Object.fromEntries(Object.entries(res).map(([l, v]) => [v.u, l]));
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 for (const [k, u] of fails.filter(f => f[0] !== 'link do Google não decodificado').slice(0, 12)) {

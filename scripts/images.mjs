@@ -100,6 +100,10 @@ async function pool(list, n, fn) {
 
 export function makeResolver({ fetchImpl = fetch, trace } = {}) {
   let googleErrors = 0;
+  // Motivos de falha, para o log mostrar onde as fotos se perdem.
+  const why = {};
+  const miss = (k, extra) => { why[k] = (why[k] || 0) + 1; if (trace) trace(k, extra); return ''; };
+
   const googleOk = () => googleErrors < 5;
   const get = (url, opt = {}) => fetchImpl(url, {
     ...opt, redirect: 'follow', signal: AbortSignal.timeout(opt.timeout || 12000),
@@ -111,11 +115,12 @@ export function makeResolver({ fetchImpl = fetch, trace } = {}) {
     if (!googleOk()) return null;
     try {
       const r = await get(`https://news.google.com/rss/articles/${articleId(link)}`);
-      if (!r.ok) { if (r.status === 429 || r.status === 403) googleErrors++; return null; }
+      if (!r.ok) { if (r.status === 429 || r.status === 403) googleErrors++; miss('google página ' + r.status, link); return null; }
       const html = await readText(r, 3_000_000); // a assinatura fica no fim de uma página de ~600 KB
       const sg = html.match(/data-n-a-sg="([^"]+)"/), ts = html.match(/data-n-a-ts="([^"]+)"/);
-      return sg && ts ? { id: articleId(link), sg: sg[1], ts: +ts[1] } : null;
-    } catch { return null; }
+      if (!sg || !ts) { miss('google sem assinatura', r.url); return null; }
+      return { id: articleId(link), sg: sg[1], ts: +ts[1] };
+    } catch (e) { miss('google erro ' + e.name, link); return null; }
   }
 
   async function batchDecode(arts) {
@@ -129,7 +134,7 @@ export function makeResolver({ fetchImpl = fetch, trace } = {}) {
         headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' },
         body: 'f.req=' + encodeURIComponent(JSON.stringify([reqs])),
       });
-      if (!r.ok) { if (r.status === 429 || r.status === 403) googleErrors++; return []; }
+      if (!r.ok) { if (r.status === 429 || r.status === 403) googleErrors++; miss('google decodificação ' + r.status); return []; }
       const out = [];
       let order = 0;
       for (const line of (await r.text()).split('\n')) {
@@ -145,10 +150,6 @@ export function makeResolver({ fetchImpl = fetch, trace } = {}) {
       return out;
     } catch { return []; }
   }
-
-  // Motivos de falha, para o log mostrar onde as fotos se perdem.
-  const why = {};
-  const miss = (k, extra) => { why[k] = (why[k] || 0) + 1; if (trace) trace(k, extra); return ''; };
 
   async function imageOf(url) {
     try {
