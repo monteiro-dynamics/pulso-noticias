@@ -45,7 +45,7 @@ form.find input{flex:1;min-height:42px;border:1px solid var(--rule);border-radiu
 .topics button{flex:none;border:0;background:none;padding:0 12px;min-height:40px;cursor:pointer;font-weight:500;color:var(--mute);border-bottom:2px solid transparent}
 .topics button[aria-current=true]{color:var(--ink);border-color:var(--red)}
 .topics button .x{margin-inline-start:6px;opacity:.6}
-main{padding:24px 0 64px}
+main{padding:24px 0 64px}main.wrap{padding-top:20px;padding-bottom:64px}
 .lead{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:32px;padding-bottom:24px;border-bottom:1px solid var(--rule)}
 .lead h2{font:700 clamp(30px,4vw,46px)/1.08 Newsreader,Georgia,serif;margin:6px 0 10px;text-wrap:balance}
 .kick{color:var(--red);font-weight:600;font-size:13px}
@@ -65,9 +65,14 @@ h3{font:600 20px/1.25 Newsreader,Georgia,serif;margin:2px 0 4px;text-wrap:balanc
 .tools{margin-top:4px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 8px}
 .tools h2{font:700 clamp(28px,3.5vw,40px)/1.05 Newsreader,Georgia,serif;margin:0}
 .skel{height:18px;background:var(--chip);border-radius:4px;margin:10px 0;animation:p 1.2s ease-in-out infinite}
-@keyframes p{50%{opacity:.45}}@media(prefers-reduced-motion:reduce){.skel{animation:none}}
+.item .lnk{flex:1;display:flex;gap:14px;align-items:start}.item .tx{flex:1}
+.th{flex:none;position:relative;width:104px;aspect-ratio:4/3;border-radius:6px;overflow:hidden;margin-top:4px;display:grid;place-items:center;background:color-mix(in srgb,var(--c) 15%,var(--bg));color:var(--c);font:700 34px/1 Newsreader,Georgia,serif}
+.fig{position:relative;aspect-ratio:16/9;border-radius:8px;overflow:hidden;background:var(--chip);margin:0 0 14px}
+.th img,.fig img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .3s}
+.th img.on,.fig img.on{opacity:1}
+@keyframes p{50%{opacity:.45}}@media(prefers-reduced-motion:reduce){.skel{animation:none}.th img,.fig img{transition:none}}
 footer{color:var(--mute);font-size:13px;border-top:1px solid var(--rule);padding:16px 0 32px}
-@media(max-width:600px){.mast{padding:14px 0 8px}.mast h1{font-size:34px}.meta{font-size:13px}.bar{gap:8px}#per{flex:1}#per button{flex:1;padding:0 6px}#refresh{padding:0 14px;font-size:18px}#refresh .lbl{display:none}}
+@media(max-width:600px){.th{width:88px;font-size:28px}.fig{border-radius:6px}.mast{padding:14px 0 8px}.mast h1{font-size:34px}.meta{font-size:13px}.bar{gap:8px}#per{flex:1}#per button{flex:1;padding:0 6px}#refresh{padding:0 14px;font-size:18px}#refresh .lbl{display:none}}
 @media(max-width:760px){.lead{grid-template-columns:minmax(0,1fr);gap:8px}.more{grid-template-columns:minmax(0,1fr)}form.find{flex-basis:100%;order:3}.side{border:0;padding:0}.meta{text-align:start}}
 </style>
 </head>
@@ -94,6 +99,23 @@ const PER=[{id:'1d',n:'Hoje',w:'nas últimas 24 horas'},{id:'7d',n:'Semana',w:'n
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fold=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+// Cor de cada tema, usada no quadro que aparece quando a notícia não tem foto.
+const COLOR={brasil:'#1f8a4c',mundo:'#2563eb',politica:'#7c3aed',economia:'#b45309',geopolitica:'#57534e',saude:'#0d9488',esporte:'#ea580c',
+ tecnologia:'#0891b2',automoveis:'#b91c1c',ciencia:'#4f46e5',ambiente:'#15803d',cultura:'#db2777'};
+// Fotos passam por um redimensionador (wsrv.nl) para chegarem leves no celular; no modo economia de dados, não carregam.
+const lite=!!navigator.connection?.saveData;
+const px=(u,w,h)=>`https://wsrv.nl/?url=${encodeURIComponent(u)}&w=${w}&h=${h}&fit=cover&a=attention&output=webp&q=68`;
+function img(x,big){if(lite||!x.i||!/^https:\/\//.test(x.i))return'';
+ const o=esc(x.i);
+ if(big)return`<img src="${esc(px(x.i,800,450))}" srcset="${esc(px(x.i,480,270))} 480w,${esc(px(x.i,800,450))} 800w,${esc(px(x.i,1200,675))} 1200w" sizes="(max-width:760px) 92vw,720px" width="800" height="450" alt="" decoding="async" fetchpriority="high" referrerpolicy="no-referrer" data-o="${o}">`;
+ return`<img src="${esc(px(x.i,208,156))}" width="104" height="78" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-o="${o}">`}
+const thumb=x=>`<span class="th" style="--c:${COLOR[x.c]||'var(--red)'}" aria-hidden="true">${esc((x.s||'•').trim().charAt(0).toUpperCase())}${img(x)}</span>`;
+const fig=x=>{const i=img(x,true);return i?`<span class="fig" aria-hidden="true" style="display:block">${i}</span>`:''};
+// Foto carregou: aparece. Falhou pelo redimensionador: tenta o original. Falhou de novo: fica o quadro colorido (ou some, na manchete).
+document.addEventListener('load',e=>{const t=e.target;if(t.tagName==='IMG'&&t.dataset.o)t.classList.add('on')},true);
+document.addEventListener('error',e=>{const t=e.target;if(t.tagName!=='IMG'||!t.dataset.o)return;
+ if(!t.dataset.tried&&t.src!==t.dataset.o){t.dataset.tried=1;t.removeAttribute('srcset');t.src=t.dataset.o;return}
+ const f=t.closest('.fig');if(f)f.remove();else t.remove()},true);
 const ls={get(k,d){try{const v=localStorage.getItem('pulso:'+k);return v?JSON.parse(v):d}catch{return d}},set(k,v){try{localStorage.setItem('pulso:'+k,JSON.stringify(v))}catch{}}};
 let st=Object.assign({topic:'resumo',per:'1d',sort:'rel'},ls.get('st',{}));
 let custom=ls.get('custom',[]);
@@ -113,15 +135,17 @@ async function load(per,force){
  if(!force&&data[per]&&Date.now()-data[per].got<5*6e4)return data[per];
  const r=await fetch(`data/${per}.json?v=${Math.floor(Date.now()/6e4)}`,{cache:'no-cache'});
  if(!r.ok)throw new Error('não foi possível baixar as notícias ('+r.status+')');
- const v=await r.json();v.got=Date.now();data[per]=v;return v}
+ const v=await r.json();v.got=Date.now();
+ for(const[id,a]of Object.entries(v.topics||{}))for(const x of a||[])x.c??=id;
+ data[per]=v;return v}
 
 const seen=new Map();
 const isSaved=l=>saved.some(x=>x.l===l);
 const ok=x=>x&&typeof x.t==='string'&&/^https:\/\//.test(x.l);
-function card(x,big,kick){seen.set(x.l,{t:x.t,l:x.l,s:x.s,d:x.d});const b=`<button class="save" type="button" data-save="${esc(x.l)}" aria-pressed="${isSaved(x.l)}" aria-label="Salvar notícia">${isSaved(x.l)?'★':'☆'}</button>`;
+function card(x,big,kick){seen.set(x.l,{t:x.t,l:x.l,s:x.s,d:x.d,i:x.i,c:x.c});const b=`<button class="save" type="button" data-save="${esc(x.l)}" aria-pressed="${isSaved(x.l)}" aria-label="Salvar notícia">${isSaved(x.l)?'★':'☆'}</button>`;
  const meta=`<span class="src">${esc(x.s)}${x.d?' · '+ago(x.d):''}</span>`;
- if(big)return`<div><div class="kick">${esc(kick)}</div><a href="${esc(x.l)}" target="_blank" rel="noopener"><h2>${esc(x.t)}</h2></a><div class="row">${meta}${b}</div></div>`;
- return`<div class="item"><div class="row"><a href="${esc(x.l)}" target="_blank" rel="noopener"><h3>${esc(x.t)}</h3>${meta}</a>${b}</div></div>`}
+ if(big)return`<div><a href="${esc(x.l)}" target="_blank" rel="noopener">${fig(x)}<div class="kick">${esc(kick)}</div><h2>${esc(x.t)}</h2></a><div class="row">${meta}${b}</div></div>`;
+ return`<div class="item"><div class="row"><a class="lnk" href="${esc(x.l)}" target="_blank" rel="noopener"><div class="tx"><h3>${esc(x.t)}</h3>${meta}</div>${thumb(x)}</a>${b}</div></div>`}
 const more=a=>a.length?`<div class="more">${a.map(x=>card(x)).join('')}</div>`:'';
 const skel=()=>'<div class="skel" style="width:70%"></div><div class="skel"></div><div class="skel" style="width:85%"></div><div class="skel" style="width:60%"></div>';
 const perOf=()=>PER.find(p=>p.id===st.per);
