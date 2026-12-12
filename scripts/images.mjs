@@ -112,7 +112,7 @@ export function makeResolver({ fetchImpl = fetch } = {}) {
     try {
       const r = await get(`https://news.google.com/rss/articles/${articleId(link)}`);
       if (!r.ok) { if (r.status === 429 || r.status === 403) googleErrors++; return null; }
-      const html = await readText(r, 300_000);
+      const html = await readText(r, 3_000_000); // a assinatura fica no fim de uma página de ~600 KB
       const sg = html.match(/data-n-a-sg="([^"]+)"/), ts = html.match(/data-n-a-ts="([^"]+)"/);
       return sg && ts ? { id: articleId(link), sg: sg[1], ts: +ts[1] } : null;
     } catch { return null; }
@@ -189,7 +189,12 @@ export async function addImages(items, cache, { budget = 300, deadline = Date.no
   const queue = todo.slice(0, budget);
   for (let k = 0; k < queue.length && Date.now() < deadline && resolver.googleOk(); k += 30) {
     const res = await resolver.resolve(queue.slice(k, k + 30));
-    for (const [l, v] of Object.entries(res)) { cache[l] = { i: v.i, t: now }; tried++; if (v.i) found++; }
+    for (const [l, v] of Object.entries(res)) {
+      tried++;
+      if (v.i) found++;
+      // Só guarda "sem imagem" quando chegamos à notícia de verdade; falha no Google tenta de novo na próxima execução.
+      if (v.u) cache[l] = { i: v.i, t: now };
+    }
   }
   for (const x of items) if (!x.i && cache[x.l]?.i) x.i = cache[x.l].i;
   log(`imagens: ${tried} consultadas agora (${found} achadas), ${todo.length - tried} ficam para a próxima`);
