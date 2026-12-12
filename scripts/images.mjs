@@ -98,7 +98,7 @@ async function pool(list, n, fn) {
   }));
 }
 
-export function makeResolver({ fetchImpl = fetch } = {}) {
+export function makeResolver({ fetchImpl = fetch, trace } = {}) {
   let googleErrors = 0;
   const googleOk = () => googleErrors < 5;
   const get = (url, opt = {}) => fetchImpl(url, {
@@ -146,12 +146,18 @@ export function makeResolver({ fetchImpl = fetch } = {}) {
     } catch { return []; }
   }
 
+  // Motivos de falha, para o log mostrar onde as fotos se perdem.
+  const why = {};
+  const miss = (k, extra) => { why[k] = (why[k] || 0) + 1; if (trace) trace(k, extra); return ''; };
+
   async function imageOf(url) {
     try {
       const r = await get(url, { headers: { accept: 'text/html,application/xhtml+xml' } });
-      if (!r.ok || !/html/i.test(r.headers.get('content-type') || 'text/html')) return '';
-      return pageImage(await readText(r), r.url || url);
-    } catch { return ''; }
+      if (!r.ok) return miss('http ' + r.status, url);
+      if (!/html/i.test(r.headers.get('content-type') || 'text/html')) return miss('não é página', url);
+      const i = pageImage(await readText(r), r.url || url);
+      return i || miss('página sem foto', url);
+    } catch (e) { return miss(e.name === 'TimeoutError' ? 'tempo esgotado' : 'erro de rede', url); }
   }
 
   // Resolve um lote de links: devolve { link: { u, i } } (i vazio se não achou imagem).
@@ -168,11 +174,11 @@ export function makeResolver({ fetchImpl = fetch } = {}) {
       const urls = await batchDecode(chunk);
       chunk.forEach((a, j) => { if (urls[j]) real[a.l] = urls[j]; });
     }
-    await pool(links, 6, async l => { res[l] = { u: real[l] || '', i: real[l] ? await imageOf(real[l]) : '' }; });
+    await pool(links, 6, async l => { res[l] = { u: real[l] || '', i: real[l] ? await imageOf(real[l]) : miss('link do Google não decodificado', l) }; });
     return res;
   }
 
-  return { resolve, googleOk };
+  return { resolve, googleOk, why };
 }
 
 // Preenche x.i em cada notícia (na ordem de prioridade dada), usando e atualizando o cache.
@@ -198,6 +204,7 @@ export async function addImages(items, cache, { budget = 300, deadline = Date.no
   }
   for (const x of items) if (!x.i && cache[x.l]?.i) x.i = cache[x.l].i;
   log(`imagens: ${tried} consultadas agora (${found} achadas), ${todo.length - tried} ficam para a próxima`);
+  if (resolver.why && Object.keys(resolver.why).length) log('imagens sem foto, por motivo:', JSON.stringify(resolver.why));
 }
 
 // Mantém no cache só o que ainda aparece nas notícias.
