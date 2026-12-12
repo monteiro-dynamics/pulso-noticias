@@ -145,12 +145,15 @@ async function pool(list, n, fn) {
 }
 
 export function makeResolver({ fetchImpl = fetch, trace } = {}) {
-  let googleErrors = 0;
+  // Quando o Google pede para ir devagar (429), espera 15 s, 30 s, 60 s, 120 s; na quinta vez, desiste nesta execução.
+  let pauseUntil = 0, backoffs = 0;
+  const limited = () => { if (Date.now() < pauseUntil) return; backoffs++; pauseUntil = Date.now() + 15000 * 2 ** (backoffs - 1); };
+  const waitGoogle = async () => { const w = pauseUntil - Date.now(); if (w > 0) await new Promise(r => setTimeout(r, w)); };
   // Motivos de falha, para o log mostrar onde as fotos se perdem.
   const why = {};
   const miss = (k, extra) => { why[k] = (why[k] || 0) + 1; if (trace) trace(k, extra); return ''; };
 
-  const googleOk = () => googleErrors < 5;
+  const googleOk = () => backoffs <= 4;
   const get = (url, opt = {}) => fetchImpl(url, {
     ...opt, redirect: 'follow', signal: AbortSignal.timeout(opt.timeout || 12000),
     headers: { 'user-agent': UA, 'accept-language': 'pt-BR,pt;q=0.9', ...opt.headers },
@@ -158,10 +161,11 @@ export function makeResolver({ fetchImpl = fetch, trace } = {}) {
 
   // Assinatura que o Google pede para revelar o endereço real de um link novo.
   async function params(link) {
+    await waitGoogle();
     if (!googleOk()) return null;
     try {
       const r = await get(`https://news.google.com/rss/articles/${articleId(link)}`);
-      if (!r.ok) { if (r.status === 429 || r.status === 403) googleErrors++; miss('google página ' + r.status, link); return null; }
+      if (!r.ok) { if (r.status === 429 || r.status === 403) limited(); miss('google página ' + r.status, link); return null; }
       const html = await readText(r, 3_000_000); // a assinatura fica no fim de uma página de ~600 KB
       const sg = html.match(/data-n-a-sg="([^"]+)"/), ts = html.match(/data-n-a-ts="([^"]+)"/);
       if (!sg || !ts) { miss('google sem assinatura', r.url); return null; }
@@ -170,6 +174,7 @@ export function makeResolver({ fetchImpl = fetch, trace } = {}) {
   }
 
   async function batchDecode(arts) {
+    await waitGoogle();
     if (!arts.length || !googleOk()) return [];
     const reqs = arts.map((a, k) => ['Fbv4je', JSON.stringify(['garturlreq',
       [['X', 'X', ['X', 'X'], null, null, 1, 1, 'US:en', null, 1, null, null, null, null, null, 0, 1], 'X', 'X', 1, [1, 1, 1], 1, 1, null, 0, 0, null, 0],
@@ -180,7 +185,7 @@ export function makeResolver({ fetchImpl = fetch, trace } = {}) {
         headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' },
         body: 'f.req=' + encodeURIComponent(JSON.stringify([reqs])),
       });
-      if (!r.ok) { if (r.status === 429 || r.status === 403) googleErrors++; miss('google decodificação ' + r.status); return []; }
+      if (!r.ok) { if (r.status === 429 || r.status === 403) limited(); miss('google decodificação ' + r.status); return []; }
       const out = [];
       let order = 0;
       for (const line of (await r.text()).split('\n')) {
