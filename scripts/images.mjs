@@ -2,7 +2,7 @@
 // 1) Se o próprio feed trouxer imagem (media:content, media:thumbnail, enclosure, <img> na descrição), usa essa.
 // 2) Senão, descobre o endereço real da notícia (os links do Google Notícias são codificados)
 //    e lê a imagem de capa da página (og:image / twitter:image).
-// Os resultados ficam em site/data/images.json e são reaproveitados na execução seguinte,
+// Os resultados ficam em site/data/fotos.json e são reaproveitados na execução seguinte,
 // então cada notícia só é consultada uma vez.
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';

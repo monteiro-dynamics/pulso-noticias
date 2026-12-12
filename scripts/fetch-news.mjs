@@ -50,10 +50,10 @@ const search = (q, per) => `https://news.google.com/rss/search?q=${encodeURIComp
 
 // Cache de imagens: o arquivo local (se houver) ou o publicado na última execução.
 async function loadCache() {
-  try { return JSON.parse(await readFile(new URL('images.json', OUT), 'utf8')); } catch {}
+  try { return JSON.parse(await readFile(new URL('fotos.json', OUT), 'utf8')); } catch {}
   const site = (process.env.PAGES_URL || 'https://monteiro-dynamics.github.io/pulso-noticias/').replace(/\/?$/, '/');
   try {
-    const r = await fetch(site + 'data/images.json', { signal: AbortSignal.timeout(20000) });
+    const r = await fetch(site + 'data/fotos.json', { signal: AbortSignal.timeout(20000) });
     if (r.ok) return await r.json();
   } catch {}
   return {};
@@ -86,5 +86,5 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   cache = pruneCache(cache, every.map(x => x.l));
 
   for (const per of PERIODS) await writeFile(new URL(per + '.json', OUT), JSON.stringify(all[per]));
-  await writeFile(new URL('images.json', OUT), JSON.stringify(cache));
+  await writeFile(new URL('fotos.json', OUT), JSON.stringify(cache));
 }
