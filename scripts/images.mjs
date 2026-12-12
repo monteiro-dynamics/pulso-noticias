@@ -47,6 +47,51 @@ export function feedImage(itemXml) {
   return img ? cleanImg(attr(img[0], 'src')) : '';
 }
 
+// Endereços que costumam ser logotipo ou imagem padrão do site, não foto da notícia.
+const GENERIC_FILE = /^(logo|logotipo|favicon|icon|icone|sprite|placeholder|avatar|default|og[-_]?default|share[-_]?default|no[-_]?image|sem[-_]?imagem)([-_.]|$)/i;
+const GENERIC_DIR = /^(logo|logos|logotipos|icons?|icones|favicons?|avatars?|sprites?)$/i;
+export const looksGeneric = u => {
+  try {
+    const parts = new URL(u).pathname.split('/').filter(Boolean), file = parts.pop() || '';
+    return /\.svg$/i.test(file) || GENERIC_FILE.test(file) || parts.some(p => GENERIC_DIR.test(p));
+  } catch { return true; }
+};
+
+// Procura "image" num JSON-LD (schema.org), dando preferência a matérias (NewsArticle, Article...).
+function ldImage(html) {
+  const found = [];
+  for (const m of html.matchAll(/<script\b[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
+    let j; try { j = JSON.parse(m[1].trim()); } catch { continue; }
+    const walk = (o, art) => {
+      if (!o || typeof o !== 'object' || found.length > 20) return;
+      if (Array.isArray(o)) return o.forEach(x => walk(x, art));
+      const isArt = art || /Article|Posting|Report/i.test([].concat(o['@type'] || []).join(' '));
+      const im = o.image || o.thumbnailUrl;
+      for (const v of [].concat(im || [])) {
+        const u = typeof v === 'string' ? v : v?.url || v?.contentUrl;
+        if (typeof u === 'string') found.push([isArt ? 0 : 1, u]);
+      }
+      for (const [k, v] of Object.entries(o)) if (k !== 'image' && k !== 'logo' && k !== 'publisher' && k !== 'author') walk(v, isArt);
+    };
+    walk(j, false);
+  }
+  return found.sort((a, b) => a[0] - b[0]).map(x => x[1]);
+}
+
+// Primeira imagem grande dentro do corpo da matéria.
+function bodyImage(html) {
+  const body = html.match(/<article\b[\s\S]*?<\/article>/i)?.[0] || html.match(/<main\b[\s\S]*?<\/main>/i)?.[0] || '';
+  const out = [];
+  for (const [t] of body.matchAll(/<img\b[^>]*>/gi)) {
+    const w = +attr(t, 'width') || 0;
+    if (w && w < 300) continue;
+    const src = attr(t, 'data-src') || attr(t, 'data-lazy-src') || attr(t, 'src') || (attr(t, 'srcset') || attr(t, 'data-srcset')).split(/\s+/)[0];
+    if (src && !src.startsWith('data:')) out.push(src);
+    if (out.length > 3) break;
+  }
+  return out;
+}
+
 // Imagem de capa de uma página HTML.
 export function pageImage(html, base) {
   const metas = {};
@@ -56,10 +101,11 @@ export function pageImage(html, base) {
     if (k && c && !(k in metas)) metas[k] = c;
   }
   const link = html.match(/<link\b[^>]*\brel\s*=\s*["']?image_src[^>]*>/i);
-  for (const c of [metas['og:image:secure_url'], metas['og:image'], metas['og:image:url'], metas['twitter:image'],
-    metas['twitter:image:src'], metas['image'], link && attr(link[0], 'href')]) {
+  const head = [metas['og:image:secure_url'], metas['og:image'], metas['og:image:url'], metas['twitter:image'],
+    metas['twitter:image:src'], metas['image'], metas['thumbnail'], link && attr(link[0], 'href')];
+  for (const c of [...head, ...ldImage(html), ...bodyImage(html)]) {
     const u = cleanImg(c, base);
-    if (u) return u;
+    if (u && !looksGeneric(u)) return u;
   }
   return '';
 }
@@ -151,9 +197,13 @@ export function makeResolver({ fetchImpl = fetch, trace } = {}) {
     } catch { return []; }
   }
 
+  const refused = {};
   async function imageOf(url) {
+    const host = new URL(url).hostname;
+    if (refused[host] >= 2) return miss('site recusou antes nesta execução', url);
     try {
       const r = await get(url, { headers: { accept: 'text/html,application/xhtml+xml' } });
+      if (r.status === 403 || r.status === 429 || r.status === 401) refused[host] = (refused[host] || 0) + 1;
       if (!r.ok) return miss('http ' + r.status, url);
       if (!/html/i.test(r.headers.get('content-type') || 'text/html')) return miss('não é página', url);
       const i = pageImage(await readText(r), r.url || url);
@@ -175,7 +225,7 @@ export function makeResolver({ fetchImpl = fetch, trace } = {}) {
       const urls = await batchDecode(chunk);
       chunk.forEach((a, j) => { if (urls[j]) real[a.l] = urls[j]; });
     }
-    await pool(links, 6, async l => { res[l] = { u: real[l] || '', i: real[l] ? await imageOf(real[l]) : miss('link do Google não decodificado', l) }; });
+    await pool(links, 8, async l => { res[l] = { u: real[l] || '', i: real[l] ? await imageOf(real[l]) : miss('link do Google não decodificado', l) }; });
     return res;
   }
 
@@ -183,18 +233,19 @@ export function makeResolver({ fetchImpl = fetch, trace } = {}) {
 }
 
 // Preenche x.i em cada notícia (na ordem de prioridade dada), usando e atualizando o cache.
-export async function addImages(items, cache, { budget = 300, deadline = Date.now() + 7 * 60e3, resolver = makeResolver(), log = console.log } = {}) {
+export async function addImages(items, cache, { budget = 900, deadline = Date.now() + 8 * 60e3, resolver = makeResolver(), log = console.log } = {}) {
   const now = Date.now();
-  const todo = [];
+  const todo = new Set();
   for (const x of items) {
     if (x.i) { cache[x.l] = { i: x.i, t: now }; continue; }
     const c = cache[x.l];
     if (c && (c.i || now - c.t < RETRY_FAILED_MS)) continue;
-    if (!todo.includes(x.l)) todo.push(x.l);
+    todo.add(x.l);
   }
   let tried = 0, found = 0;
-  const queue = todo.slice(0, budget);
+  const queue = [...todo].slice(0, budget);
   for (let k = 0; k < queue.length && Date.now() < deadline && resolver.googleOk(); k += 30) {
+    if (k) await new Promise(r => setTimeout(r, 500));
     const res = await resolver.resolve(queue.slice(k, k + 30));
     for (const [l, v] of Object.entries(res)) {
       tried++;
@@ -203,8 +254,15 @@ export async function addImages(items, cache, { budget = 300, deadline = Date.no
       if (v.u) cache[l] = { i: v.i, t: now };
     }
   }
-  for (const x of items) if (!x.i && cache[x.l]?.i) x.i = cache[x.l].i;
-  log(`imagens: ${tried} consultadas agora (${found} achadas), ${todo.length - tried} ficam para a próxima`);
+  // A mesma imagem em 3 ou mais notícias diferentes é logotipo ou imagem padrão do site.
+  const uses = {};
+  for (const v of Object.values(cache)) if (v.i) uses[v.i] = (uses[v.i] || 0) + 1;
+  const generic = new Set(Object.keys(uses).filter(i => uses[i] >= 3));
+  for (const x of items) {
+    if (x.i && generic.has(x.i)) delete x.i;
+    if (!x.i && cache[x.l]?.i && !generic.has(cache[x.l].i)) x.i = cache[x.l].i;
+  }
+  log(`imagens: ${tried} consultadas agora (${found} achadas), ${todo.size - tried} ficam para a próxima` + (generic.size ? `; ${generic.size} imagens repetidas descartadas` : ''));
   if (resolver.why && Object.keys(resolver.why).length) log('imagens sem foto, por motivo:', JSON.stringify(resolver.why));
 }
 

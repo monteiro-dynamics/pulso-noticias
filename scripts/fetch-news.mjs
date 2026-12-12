@@ -82,7 +82,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const every = Object.values(all).flatMap(d => [...(d.top || []), ...Object.values(d.topics).flat()]);
   let cache = await loadCache();
   try { await addImages([...ranked, ...every], cache); } catch (e) { console.error('imagens: erro', e.message); }
-  for (const x of every) if (!x.i && cache[x.l]?.i) x.i = cache[x.l].i;
   cache = pruneCache(cache, every.map(x => x.l));
 
   for (const per of PERIODS) await writeFile(new URL(per + '.json', OUT), JSON.stringify(all[per]));
