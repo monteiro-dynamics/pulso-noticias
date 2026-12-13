@@ -4,7 +4,8 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: "*/30 * * * *"
+    # Minutos "quebrados": nos horários cheios (:00, :30) o GitHub atrasa muito as execuções agendadas.
+    - cron: "13,43 * * * *"
   workflow_dispatch:
 
 permissions:

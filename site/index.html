@@ -62,6 +62,11 @@ h3{font:600 20px/1.25 Newsreader,Georgia,serif;margin:2px 0 4px;text-wrap:balanc
 .row{display:flex;justify-content:space-between;gap:8px;align-items:start}
 .save{flex:none;border:0;background:none;cursor:pointer;min-width:44px;min-height:44px;font-size:20px;color:var(--mute);line-height:1}
 .save[aria-pressed=true]{color:var(--red)}
+.acts{flex:none;display:flex;flex-direction:column}.row.big .acts{flex-direction:row}
+.share svg{width:19px;height:19px;vertical-align:middle}
+a:visited h2,a:visited h3{color:var(--mute)}
+.toast{position:fixed;left:50%;bottom:calc(72px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:999px;font-size:14px;pointer-events:none}
+#ptr{position:fixed;top:0;left:50%;z-index:25;width:40px;height:40px;margin-left:-20px;border-radius:50%;background:var(--bg);box-shadow:0 2px 10px rgb(0 0 0/.2);display:grid;place-items:center;color:var(--red);font-size:20px;transform:translateY(-48px);pointer-events:none}
 .note{border:1px solid var(--rule);border-left:4px solid var(--red);padding:20px 24px;margin:24px 0;max-width:760px}
 .note h2{font:700 28px/1.15 Newsreader,Georgia,serif;margin:0 0 8px}
 .tools{margin-top:4px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 8px}
@@ -91,13 +96,16 @@ footer{color:var(--mute);font-size:13px;border-top:1px solid var(--rule);padding
   <div class="bar">
     <div class="seg" role="group" aria-label="Período" id="per"></div>
     <form class="find" id="find"><input id="q" type="search" placeholder="Buscar nas notícias (ex.: inteligência artificial)" aria-label="Buscar nas notícias"><button class="btn" type="submit">Buscar</button></form>
+    <button class="btn red" id="install" type="button" hidden>Instalar app</button>
     <button class="btn" id="refresh" type="button" aria-label="Atualizar"><span class="ic" aria-hidden="true">↻</span><span class="lbl"> Atualizar</span></button>
   </div>
   <nav class="topics" id="topics" aria-label="Temas"></nav>
 </div></header>
 <main class="wrap" id="main" tabindex="-1"><div class="skel" style="width:60%"></div><div class="skel"></div><div class="skel" style="width:80%"></div></main>
-<footer class="wrap">Manchetes e links do Google Notícias (Brasil, em português), atualizadas a cada 30 minutos. Cada notícia abre no site do veículo original.</footer>
+<footer class="wrap">Manchetes e links do Google Notícias (Brasil, em português), atualizadas mais ou menos a cada 30 minutos. Cada notícia abre no site do veículo original.</footer>
 <button class="btn red fresh" id="fresh" type="button" hidden>↑ Novas notícias</button>
+<div class="toast" id="toast" role="status" hidden></div>
+<div id="ptr" aria-hidden="true">↻</div>
 <script>
 {
 const TOPICS=[
@@ -160,11 +168,16 @@ function prefetch(){if(prefetched||lite||/2g/.test(navigator.connection?.effecti
  if(firstVisit&&navigator.serviceWorker)navigator.serviceWorker.addEventListener('controllerchange',idle,{once:true});else idle()}
 
 const seen=new Map();
+const SHARE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/></svg>';
+let toastT;function toast(msg){const t=$('#toast');t.textContent=msg;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,2500)}
+async function share(l){const it=seen.get(l)||saved.find(x=>x.l===l)||{t:'',l};
+ if(navigator.share){try{await navigator.share({title:it.t,text:it.t,url:l})}catch{}return}
+ try{await navigator.clipboard.writeText(l);toast('Link copiado')}catch{toast('Não deu para copiar o link')}}
 const isSaved=l=>saved.some(x=>x.l===l);
 const ok=x=>x&&typeof x.t==='string'&&/^https:\/\//.test(x.l);
-function card(x,big,kick){seen.set(x.l,{t:x.t,l:x.l,s:x.s,d:x.d,i:x.i,c:x.c});const b=`<button class="save" type="button" data-save="${esc(x.l)}" aria-pressed="${isSaved(x.l)}" aria-label="Salvar notícia"><span aria-hidden="true">${isSaved(x.l)?'★':'☆'}</span></button>`;
+function card(x,big,kick){seen.set(x.l,{t:x.t,l:x.l,s:x.s,d:x.d,i:x.i,c:x.c});const b=`<div class="acts"><button class="save" type="button" data-save="${esc(x.l)}" aria-pressed="${isSaved(x.l)}" aria-label="Salvar notícia"><span aria-hidden="true">${isSaved(x.l)?'★':'☆'}</span></button><button class="save share" type="button" data-share="${esc(x.l)}" aria-label="Compartilhar notícia">${SHARE}</button></div>`;
  const meta=`<span class="src">${esc(x.s)}${x.d?' · '+ago(x.d):''}</span>`;
- if(big)return`<div><a href="${esc(x.l)}" target="_blank" rel="noopener">${fig(x)}<div class="kick">${esc(kick)}</div><h2>${esc(x.t)}</h2></a><div class="row">${meta}${b}</div></div>`;
+ if(big)return`<div><a href="${esc(x.l)}" target="_blank" rel="noopener">${fig(x)}<div class="kick">${esc(kick)}</div><h2>${esc(x.t)}</h2></a><div class="row big">${meta}${b}</div></div>`;
  return`<div class="item"><div class="row"><a class="lnk" href="${esc(x.l)}" target="_blank" rel="noopener"><div class="tx"><h3>${esc(x.t)}</h3>${meta}</div>${thumb(x)}</a>${b}</div></div>`}
 const more=a=>a.length?`<div class="more">${a.map(x=>card(x)).join('')}</div>`:'';
 const skel=()=>'<div class="skel" style="width:70%"></div><div class="skel"></div><div class="skel" style="width:85%"></div><div class="skel" style="width:60%"></div>';
@@ -218,7 +231,8 @@ function draw(d,t){const m=$('#main');const P=perOf();m.removeAttribute('aria-bu
  m.innerHTML=`<div class="tools"><h2>${esc(title)} <span class="src" style="font:400 16px Inter,sans-serif">${P.w}${t.custom?' · '+a.length+' resultados':''}</span></h2>${sortCtl}${t.custom?`<button class="btn" type="button" data-del="${esc(t.id)}">Remover esta busca</button>`:''}</div>`;
  page(a,t.custom?'Busca: '+t.n:t.n)}
 
-document.addEventListener('click',e=>{const s=e.target.closest('[data-save]');if(s){const l=s.dataset.save;if(isSaved(l))saved=saved.filter(x=>x.l!==l);else{const it=seen.get(l);if(it)saved.unshift(it)}saved=saved.slice(0,200);
+document.addEventListener('click',e=>{const sh=e.target.closest('[data-share]');if(sh){share(sh.dataset.share);return}
+ const s=e.target.closest('[data-save]');if(s){const l=s.dataset.save;if(isSaved(l))saved=saved.filter(x=>x.l!==l);else{const it=seen.get(l);if(it)saved.unshift(it)}saved=saved.slice(0,200);
   ls.set('saved',saved);s.setAttribute('aria-pressed',isSaved(l));s.firstChild.textContent=isSaved(l)?'★':'☆';if(st.topic==='salvos')render();return}
  const dl=e.target.closest('[data-del]');if(dl){custom=custom.filter(x=>x.id!==dl.dataset.del);ls.set('custom',custom);if(st.topic===dl.dataset.del)st.topic='resumo';render();return}
  const p=e.target.closest('[data-p]');if(p){st.per=p.dataset.p;render();return}
@@ -230,6 +244,17 @@ addEventListener('online',()=>render(true));addEventListener('offline',()=>{offl
 $('#find').addEventListener('submit',e=>{e.preventDefault();const q=$('#q').value.trim().slice(0,80);if(!q)return;const id='c-'+fold(q).replace(/[^a-z0-9]+/g,'-');
  if(!custom.some(x=>x.id===id)){custom.push({id,n:q,q,custom:true});ls.set('custom',custom)}st.topic=id;$('#q').value='';$('#q').blur();render()});
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&data[st.per]&&Date.now()-data[st.per].got>10*6e4)render()});
+// Botão "Instalar app" (Android/Chrome); some depois de instalado.
+let installEv;addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEv=e;$('#install').hidden=false});
+$('#install').onclick=async()=>{if(!installEv)return;installEv.prompt();await installEv.userChoice.catch(()=>{});installEv=null;$('#install').hidden=true};
+addEventListener('appinstalled',()=>{$('#install').hidden=true;toast('App instalado')});
+// Puxar para atualizar, no app instalado (o navegador já tem o dele).
+if(matchMedia('(display-mode: standalone)').matches||navigator.standalone){const ptr=$('#ptr');let y0=null,dy=0;
+ const set=v=>{ptr.style.transform=`translateY(${v-48}px) rotate(${v*4}deg)`};
+ addEventListener('touchstart',e=>{y0=scrollY<=0&&e.touches.length===1?e.touches[0].clientY:null;dy=0},{passive:true});
+ addEventListener('touchmove',e=>{if(y0===null)return;dy=Math.max(0,e.touches[0].clientY-y0);if(scrollY>0){y0=null;dy=0}set(Math.min(dy*.5,80))},{passive:true});
+ addEventListener('touchend',()=>{if(y0===null)return;y0=null;ptr.style.transition='transform .2s';
+  if(dy*.5>=60){set(60);render(true).finally(()=>set(0))}else set(0);setTimeout(()=>ptr.style.transition='',250)},{passive:true})}
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 render();
 }
