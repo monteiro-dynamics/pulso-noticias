@@ -48,27 +48,46 @@ async function get(url, tries = 3) {
 }
 const search = (q, per) => `https://news.google.com/rss/search?q=${encodeURIComponent(q + ' when:' + per)}&${BASE}`;
 
+// Última versão publicada de um arquivo de dados (para não deixar um tema vazio se o feed falhar).
+async function published(name) {
+  const site = (process.env.PAGES_URL || 'https://monteiro-dynamics.github.io/pulso-noticias/').replace(/\/?$/, '/');
+  try {
+    const r = await fetch(site + 'data/' + name, { signal: AbortSignal.timeout(20000) });
+    if (r.ok) return await r.json();
+  } catch {}
+  return null;
+}
+
+// Só o que o app usa, com o link direto para o site do veículo quando já sabemos qual é.
+export function slim(x, cache) {
+  const u = cache[x.l]?.u;
+  const o = { t: x.t, l: u && /^https:\/\//.test(u) ? u : x.l, s: x.s };
+  if (x.d) o.d = x.d;
+  if (x.i) o.i = x.i;
+  return o;
+}
+
 // Cache de imagens: o arquivo local (se houver) ou o publicado na última execução.
 async function loadCache() {
   try { return JSON.parse(await readFile(new URL('fotos.json', OUT), 'utf8')); } catch {}
-  const site = (process.env.PAGES_URL || 'https://monteiro-dynamics.github.io/pulso-noticias/').replace(/\/?$/, '/');
-  try {
-    const r = await fetch(site + 'data/fotos.json', { signal: AbortSignal.timeout(20000) });
-    if (r.ok) return await r.json();
-  } catch {}
-  return {};
+  return (await published('fotos.json')) || {};
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   await mkdir(OUT, { recursive: true });
   let ok = 0, fail = 0;
-  const top = await get(`https://news.google.com/rss?${BASE}`);
+  const top = (await get(`https://news.google.com/rss?${BASE}`)) || (await published('1d.json'))?.top || null;
   const all = {};
   for (const per of PERIODS) {
     const topics = {};
+    let prev;
     for (const [id, q] of TOPICS) {
       const items = await get(search(q, per));
-      if (items) { topics[id] = items.slice(0, 50); ok++; } else { topics[id] = []; fail++; }
+      if (items?.length) { topics[id] = items.slice(0, 50); ok++; continue; }
+      // Feed falhou ou veio vazio: mantém as notícias da última publicação desse tema.
+      fail++;
+      prev ??= (await published(per + '.json')) || {};
+      topics[id] = (prev.topics?.[id] || []).filter(x => x && x.t && /^https:\/\//.test(x.l));
       await new Promise(r => setTimeout(r, 400));
     }
     all[per] = { at: Date.now(), per, top: per === '1d' ? (top || []).slice(0, 30) : null, topics };
@@ -84,6 +103,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   try { await addImages([...ranked, ...every], cache); } catch (e) { console.error('imagens: erro', e.message); }
   cache = pruneCache(cache, every.map(x => x.l));
 
-  for (const per of PERIODS) await writeFile(new URL(per + '.json', OUT), JSON.stringify(all[per]));
+  for (const per of PERIODS) {
+    const d = all[per], out = { at: d.at, per, topics: {} };
+    if (d.top) out.top = d.top.map(x => slim(x, cache));
+    for (const [id, a] of Object.entries(d.topics)) out.topics[id] = a.map(x => slim(x, cache));
+    await writeFile(new URL(per + '.json', OUT), JSON.stringify(out));
+  }
   await writeFile(new URL('fotos.json', OUT), JSON.stringify(cache));
 }

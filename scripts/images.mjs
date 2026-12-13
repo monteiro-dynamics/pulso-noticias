@@ -242,13 +242,16 @@ export async function addImages(items, cache, { budget = 900, deadline = Date.no
   const now = Date.now();
   const todo = new Set();
   for (const x of items) {
-    if (x.i) { cache[x.l] = { i: x.i, t: now }; continue; }
+    if (x.i) { cache[x.l] = { ...cache[x.l], i: x.i, t: now }; continue; }
     const c = cache[x.l];
     if (c && (c.i || now - c.t < RETRY_FAILED_MS)) continue;
     todo.add(x.l);
   }
+  // Notícias que já têm foto mas foram guardadas antes de o cache ter o endereço real: completa aos poucos, depois das novas.
+  const backfill = new Set();
+  for (const x of items) { const c = cache[x.l]; if (c?.i && !c.u && !todo.has(x.l) && isGoogle(x.l)) backfill.add(x.l); }
   let tried = 0, found = 0;
-  const queue = [...todo].slice(0, budget);
+  const queue = [...todo, ...[...backfill].slice(0, 200)].slice(0, budget);
   for (let k = 0; k < queue.length && Date.now() < deadline && resolver.googleOk(); k += 30) {
     if (k) await new Promise(r => setTimeout(r, 500));
     const res = await resolver.resolve(queue.slice(k, k + 30));
@@ -256,7 +259,8 @@ export async function addImages(items, cache, { budget = 900, deadline = Date.no
       tried++;
       if (v.i) found++;
       // Só guarda "sem imagem" quando chegamos à notícia de verdade; falha no Google tenta de novo na próxima execução.
-      if (v.u) cache[l] = { i: v.i, t: now };
+      // Guarda também o endereço real, para o app abrir a notícia direto no site do veículo.
+      if (v.u) cache[l] = { i: (backfill.has(l) && cache[l]?.i) || v.i, t: now, u: v.u };
     }
   }
   // A mesma imagem em 3 ou mais notícias diferentes é logotipo ou imagem padrão do site.
@@ -267,7 +271,7 @@ export async function addImages(items, cache, { budget = 900, deadline = Date.no
     if (x.i && generic.has(x.i)) delete x.i;
     if (!x.i && cache[x.l]?.i && !generic.has(cache[x.l].i)) x.i = cache[x.l].i;
   }
-  log(`imagens: ${tried} consultadas agora (${found} achadas), ${todo.size - tried} ficam para a próxima` + (generic.size ? `; ${generic.size} imagens repetidas descartadas` : ''));
+  log(`imagens: ${tried} consultadas agora (${found} achadas), ${Math.max(0, todo.size - tried)} ficam para a próxima` + (generic.size ? `; ${generic.size} imagens repetidas descartadas` : ''));
   if (resolver.why && Object.keys(resolver.why).length) log('imagens sem foto, por motivo:', JSON.stringify(resolver.why));
 }
 
