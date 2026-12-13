@@ -12,9 +12,11 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pulso">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,600;6..72,700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://wsrv.nl">
 <style>
+/* Fontes guardadas no próprio site (abrem mais rápido e funcionam sem internet). Licença SIL OFL. */
+@font-face{font-family:Inter;font-style:normal;font-weight:400 600;font-display:swap;src:url(fonts/inter.woff2) format('woff2')}
+@font-face{font-family:Newsreader;font-style:normal;font-weight:600 700;font-display:swap;src:url(fonts/newsreader.woff2) format('woff2')}
 /* VOICE: uma redação séria e rápida; manchete primeiro, sem enfeite.
    IDEA: a primeira página de um jornal diário, refeita a cada abertura.
    PICTURE: a própria primeira página: manchete principal grande e colunas por tema.
@@ -71,23 +73,31 @@ h3{font:600 20px/1.25 Newsreader,Georgia,serif;margin:2px 0 4px;text-wrap:balanc
 .th img,.fig img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .3s}
 .th img.on,.fig img.on{opacity:1}
 @keyframes p{50%{opacity:.45}}@media(prefers-reduced-motion:reduce){.skel{animation:none}.th img,.fig img{transition:none}}
+.skip{position:absolute;left:8px;top:-60px;z-index:20;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px}.skip:focus{top:8px}
+.sec{content-visibility:auto;contain-intrinsic-size:auto 520px}
+#refresh.busy .ic{display:inline-block;animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+.fresh{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));z-index:10;box-shadow:0 4px 16px rgb(0 0 0/.2)}
+.off{color:var(--red);font-weight:600}
+@media(prefers-reduced-motion:reduce){#refresh.busy .ic{animation:none}}
 footer{color:var(--mute);font-size:13px;border-top:1px solid var(--rule);padding:16px 0 32px}
 @media(max-width:600px){.th{width:88px;font-size:28px}.fig{border-radius:6px}.mast{padding:14px 0 8px}.mast h1{font-size:34px}.meta{font-size:13px}.bar{gap:8px}#per{flex:1}#per button{flex:1;padding:0 6px}#refresh{padding:0 14px;font-size:18px}#refresh .lbl{display:none}}
 @media(max-width:760px){.lead{grid-template-columns:minmax(0,1fr);gap:8px}.more{grid-template-columns:minmax(0,1fr)}form.find{flex-basis:100%;order:3}.side{border:0;padding:0}.meta{text-align:start}}
 </style>
 </head>
 <body>
+<a class="skip" href="#main">Pular para as notícias</a>
 <header><div class="wrap">
-  <div class="mast"><h1>Pulso<span>.</span> Notícias</h1><div class="meta"><div id="today"></div><div id="upd">Carregando…</div></div></div>
+  <div class="mast"><h1>Pulso<span>.</span> Notícias</h1><div class="meta"><div id="today"></div><div id="upd" aria-live="polite">Carregando…</div></div></div>
   <div class="bar">
     <div class="seg" role="group" aria-label="Período" id="per"></div>
     <form class="find" id="find"><input id="q" type="search" placeholder="Buscar nas notícias (ex.: inteligência artificial)" aria-label="Buscar nas notícias"><button class="btn" type="submit">Buscar</button></form>
-    <button class="btn" id="refresh" type="button" aria-label="Atualizar">↻<span class="lbl"> Atualizar</span></button>
+    <button class="btn" id="refresh" type="button" aria-label="Atualizar"><span class="ic" aria-hidden="true">↻</span><span class="lbl"> Atualizar</span></button>
   </div>
   <nav class="topics" id="topics" aria-label="Temas"></nav>
 </div></header>
-<main class="wrap" id="main"><div class="skel" style="width:60%"></div><div class="skel"></div><div class="skel" style="width:80%"></div></main>
+<main class="wrap" id="main" tabindex="-1"><div class="skel" style="width:60%"></div><div class="skel"></div><div class="skel" style="width:80%"></div></main>
 <footer class="wrap">Manchetes e links do Google Notícias (Brasil, em português), atualizadas a cada 30 minutos. Cada notícia abre no site do veículo original.</footer>
+<button class="btn red fresh" id="fresh" type="button" hidden>↑ Novas notícias</button>
 <script>
 {
 const TOPICS=[
@@ -127,40 +137,72 @@ $('#today').textContent=new Date().toLocaleDateString('pt-BR',{weekday:'long',da
 
 function navs(){
  $('#per').innerHTML=PER.map(p=>`<button type="button" data-p="${p.id}" aria-pressed="${st.per===p.id}">${p.n}</button>`).join('');
- $('#topics').innerHTML=allTopics().map(t=>`<button type="button" data-t="${esc(t.id)}" aria-current="${st.topic===t.id}">${esc(t.n)}${t.custom?'<span class="x" data-del="'+esc(t.id)+'" title="Remover busca">×</span>':''}</button>`).join('');
- $('#topics [aria-current=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+ $('#topics').innerHTML=allTopics().map(t=>`<button type="button" data-t="${esc(t.id)}" aria-current="${st.topic===t.id}">${esc(t.n)}${t.custom?'<span class="x" data-del="'+esc(t.id)+'" title="Remover busca" aria-hidden="true">×</span>':''}</button>`).join('');
+ // Mostra o tema escolhido na barra de temas, sem mexer na rolagem da página.
+ const n=$('#topics'),b=n.querySelector('[aria-current=true]');
+ if(b){const l=b.offsetLeft-n.offsetLeft;if(l<n.scrollLeft||l+b.offsetWidth>n.scrollLeft+n.clientWidth)n.scrollLeft=Math.max(0,l-16)}
 }
 function ago(d){if(!d)return'';const m=(Date.now()-d)/6e4;if(m<60)return`há ${Math.max(1,Math.round(m))} min`;const h=m/60;if(h<24)return`há ${Math.round(h)} h`;const dd=Math.round(h/24);if(dd<31)return`há ${dd} ${dd<2?'dia':'dias'}`;return new Date(d).toLocaleDateString('pt-BR',{day:'numeric',month:'short',year:'numeric'})}
-async function load(per,force){
- if(!force&&data[per]&&Date.now()-data[per].got<5*6e4)return data[per];
+function prep(v,got){v.got=got;for(const[id,a]of Object.entries(v.topics||{}))for(const x of a||[])x.c??=id;return v}
+// Última cópia guardada no aparelho (aparece na hora, enquanto as novas chegam).
+async function cached(per){try{const r=await caches.match(new URL(`data/${per}.json`,location.href).href);return r?prep(await r.json(),0):null}catch{return null}}
+const inflight={};
+function net(per){return inflight[per]??=(async()=>{try{
  const r=await fetch(`data/${per}.json?v=${Math.floor(Date.now()/6e4)}`,{cache:'no-cache'});
  if(!r.ok)throw new Error('não foi possível baixar as notícias ('+r.status+')');
- const v=await r.json();v.got=Date.now();
- for(const[id,a]of Object.entries(v.topics||{}))for(const x of a||[])x.c??=id;
- data[per]=v;return v}
+ return prep(await r.json(),Date.now())}finally{delete inflight[per]}})()}
+// Depois de abrir, baixa os outros períodos em segundo plano (troca de aba instantânea e leitura sem internet).
+let prefetched=false;const firstVisit=!navigator.serviceWorker?.controller;
+function prefetch(){if(prefetched||lite||/2g/.test(navigator.connection?.effectiveType||''))return;prefetched=true;
+ const go=()=>PER.forEach((p,k)=>{if(!data[p.id]||firstVisit)setTimeout(()=>net(p.id).then(v=>{data[p.id]??=v}).catch(()=>{}),k*1500)});
+ const idle=()=>'requestIdleCallback' in window?requestIdleCallback(go,{timeout:4000}):setTimeout(go,2500);
+ // Na primeira visita, espera o modo sem internet ficar pronto, para que tudo baixado já fique guardado.
+ if(firstVisit&&navigator.serviceWorker)navigator.serviceWorker.addEventListener('controllerchange',idle,{once:true});else idle()}
 
 const seen=new Map();
 const isSaved=l=>saved.some(x=>x.l===l);
 const ok=x=>x&&typeof x.t==='string'&&/^https:\/\//.test(x.l);
-function card(x,big,kick){seen.set(x.l,{t:x.t,l:x.l,s:x.s,d:x.d,i:x.i,c:x.c});const b=`<button class="save" type="button" data-save="${esc(x.l)}" aria-pressed="${isSaved(x.l)}" aria-label="Salvar notícia">${isSaved(x.l)?'★':'☆'}</button>`;
+function card(x,big,kick){seen.set(x.l,{t:x.t,l:x.l,s:x.s,d:x.d,i:x.i,c:x.c});const b=`<button class="save" type="button" data-save="${esc(x.l)}" aria-pressed="${isSaved(x.l)}" aria-label="Salvar notícia"><span aria-hidden="true">${isSaved(x.l)?'★':'☆'}</span></button>`;
  const meta=`<span class="src">${esc(x.s)}${x.d?' · '+ago(x.d):''}</span>`;
  if(big)return`<div><a href="${esc(x.l)}" target="_blank" rel="noopener">${fig(x)}<div class="kick">${esc(kick)}</div><h2>${esc(x.t)}</h2></a><div class="row">${meta}${b}</div></div>`;
  return`<div class="item"><div class="row"><a class="lnk" href="${esc(x.l)}" target="_blank" rel="noopener"><div class="tx"><h3>${esc(x.t)}</h3>${meta}</div>${thumb(x)}</a>${b}</div></div>`}
 const more=a=>a.length?`<div class="more">${a.map(x=>card(x)).join('')}</div>`:'';
 const skel=()=>'<div class="skel" style="width:70%"></div><div class="skel"></div><div class="skel" style="width:85%"></div><div class="skel" style="width:60%"></div>';
 const perOf=()=>PER.find(p=>p.id===st.per);
-function stamp(at){$('#upd').textContent=at?'Atualizado '+ago(at)+' · Google Notícias':''}
+let shown=0,offline=false;
+function stamp(at){if(at)shown=at;$('#upd').innerHTML=shown?(offline?'<span class="off">Sem internet</span> · notícias de '+ago(shown):'Atualizado '+ago(shown)+' · Google Notícias'):''}
+setInterval(()=>stamp(),60e3);
 function sortItems(a){a=a.filter(ok);return st.per==='1d'||st.per==='7d'||st.sort==='rec'?[...a].sort((x,y)=>(y.d||0)-(x.d||0)):a}
 function dedupe(a){const s=new Set();return a.filter(x=>{const k=fold(x.t);if(s.has(k))return false;s.add(k);return true})}
 function page(a,kick){const m=$('#main');
  if(!a.length){m.insertAdjacentHTML('beforeend','<p class="src">Nenhuma notícia encontrada neste período. Tente um período maior.</p>');return}
  m.insertAdjacentHTML('beforeend',`<section class="lead"><div>${card(a[0],true,kick)}${more(a.slice(5,9))}</div><div class="side">${a.slice(1,5).map(x=>card(x)).join('')}</div></section><div class="grid">${a.slice(9,60).map(x=>card(x)).join('')}</div>`)}
 
-async function render(force){navs();ls.set('st',st);const m=$('#main');
- const t=allTopics().find(x=>x.id===st.topic)||TOPICS[0];const P=perOf();
- if(t.id==='salvos'){m.innerHTML=`<div class="tools"><h2>Notícias salvas</h2></div>`+(saved.length?`<div class="grid">${saved.filter(ok).map(x=>card(x)).join('')}</div>`:'<p class="src">Toque na estrela de uma notícia para guardá-la aqui. Elas ficam salvas neste aparelho.</p>');return}
- m.innerHTML=`<section class="lead"><div>${skel()}</div><div class="side">${skel()}</div></section>`;
- let d;try{d=await load(st.per,force)}catch(e){m.innerHTML=`<div class="note"><h2>Não deu para carregar</h2><p>${esc(e.message)}. Verifique a internet e toque em Atualizar.</p></div>`;return}
+let seq=0,drawn='';
+const busy=on=>$('#refresh').classList.toggle('busy',on);
+// Mostra na hora o que já está no aparelho e, em seguida, confere se há notícias novas.
+async function render(force){navs();ls.set('st',st);const m=$('#main');const my=++seq;$('#fresh').hidden=true;
+ const t=allTopics().find(x=>x.id===st.topic)||TOPICS[0];
+ if(t.id==='salvos'){drawn='';m.removeAttribute('aria-busy');m.innerHTML=`<div class="tools"><h2>Notícias salvas</h2></div>`+(saved.length?`<div class="grid">${saved.filter(ok).map(x=>card(x)).join('')}</div>`:'<p class="src">Toque na estrela de uma notícia para guardá-la aqui. Elas ficam salvas neste aparelho.</p>');return}
+ const per=st.per;
+ if(!data[per]){m.setAttribute('aria-busy','true');m.innerHTML=`<section class="lead"><div>${skel()}</div><div class="side">${skel()}</div></section>`;
+  const c=await cached(per);if(my!==seq)return;if(c&&!data[per])data[per]=c}
+ // Se a tela já mostra exatamente isso, não redesenha (não perde a posição de leitura).
+ if(data[per]&&drawn!==key(t,data[per]))draw(data[per],t);
+ if(!force&&data[per]?.got&&Date.now()-data[per].got<5*6e4)return;
+ if(force)busy(true);
+ let v;try{v=await net(per);offline=!navigator.onLine}catch(e){busy(false);offline=true;if(my!==seq)return;
+  if(data[per]){stamp();return}
+  drawn='';m.removeAttribute('aria-busy');m.innerHTML=`<div class="note"><h2>Não deu para carregar</h2><p>${esc(e.message)}. Verifique a internet e toque em Atualizar.</p></div>`;return}
+ busy(false);const old=data[per];data[per]=v;
+ if(my!==seq)return;
+ prefetch();
+ if(old&&old.at===v.at){stamp();return}
+ if(old&&scrollY>400&&!force){stamp();$('#fresh').hidden=false;return}
+ draw(v,t)}
+
+const key=(t,d)=>[t.id,st.per,st.sort,d.at].join('|');
+function draw(d,t){const m=$('#main');const P=perOf();m.removeAttribute('aria-busy');drawn=key(t,d);
  stamp(d.at);const T=d.topics||{};
  if(t.id==='resumo'){
   const lead=dedupe(sortItems(d.top&&d.top.length?d.top:(T.brasil||[])));
@@ -173,19 +215,21 @@ async function render(force){navs();ls.set('st',st);const m=$('#main');
   a=dedupe(sortItems(Object.values(T).flat().concat(d.top||[]))).filter(x=>{const h=fold(x.t+' '+x.s);return words.every(w=>h.includes(w))})}
  else a=dedupe(sortItems(T[t.id]||[]));
  const sortCtl=st.per==='30d'||st.per==='1y'?`<div class="seg" role="group" aria-label="Ordem"><button type="button" data-sort="rel" aria-pressed="${st.sort!=='rec'}">Mais relevantes</button><button type="button" data-sort="rec" aria-pressed="${st.sort==='rec'}">Mais recentes</button></div>`:'';
- m.innerHTML=`<div class="tools"><h2>${esc(title)} <span class="src" style="font:400 16px Inter,sans-serif">${P.w}${t.custom?' · '+a.length+' resultados':''}</span></h2>${sortCtl}</div>`;
+ m.innerHTML=`<div class="tools"><h2>${esc(title)} <span class="src" style="font:400 16px Inter,sans-serif">${P.w}${t.custom?' · '+a.length+' resultados':''}</span></h2>${sortCtl}${t.custom?`<button class="btn" type="button" data-del="${esc(t.id)}">Remover esta busca</button>`:''}</div>`;
  page(a,t.custom?'Busca: '+t.n:t.n)}
 
 document.addEventListener('click',e=>{const s=e.target.closest('[data-save]');if(s){const l=s.dataset.save;if(isSaved(l))saved=saved.filter(x=>x.l!==l);else{const it=seen.get(l);if(it)saved.unshift(it)}saved=saved.slice(0,200);
-  ls.set('saved',saved);s.setAttribute('aria-pressed',isSaved(l));s.textContent=isSaved(l)?'★':'☆';if(st.topic==='salvos')render();return}
+  ls.set('saved',saved);s.setAttribute('aria-pressed',isSaved(l));s.firstChild.textContent=isSaved(l)?'★':'☆';if(st.topic==='salvos')render();return}
  const dl=e.target.closest('[data-del]');if(dl){custom=custom.filter(x=>x.id!==dl.dataset.del);ls.set('custom',custom);if(st.topic===dl.dataset.del)st.topic='resumo';render();return}
  const p=e.target.closest('[data-p]');if(p){st.per=p.dataset.p;render();return}
  const t=e.target.closest('[data-t]');if(t){st.topic=t.dataset.t;render();scrollTo({top:0});return}
  const so=e.target.closest('[data-sort]');if(so){st.sort=so.dataset.sort;render()}});
 $('#refresh').onclick=()=>render(true);
+$('#fresh').onclick=()=>{scrollTo({top:0});render()};
+addEventListener('online',()=>render(true));addEventListener('offline',()=>{offline=true;stamp()});
 $('#find').addEventListener('submit',e=>{e.preventDefault();const q=$('#q').value.trim().slice(0,80);if(!q)return;const id='c-'+fold(q).replace(/[^a-z0-9]+/g,'-');
  if(!custom.some(x=>x.id===id)){custom.push({id,n:q,q,custom:true});ls.set('custom',custom)}st.topic=id;$('#q').value='';$('#q').blur();render()});
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&data[st.per]&&Date.now()-data[st.per].got>10*6e4)render(true)});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&data[st.per]&&Date.now()-data[st.per].got>10*6e4)render()});
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 render();
 }
