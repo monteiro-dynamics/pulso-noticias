@@ -75,25 +75,29 @@ async function loadCache() {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   await mkdir(OUT, { recursive: true });
-  let ok = 0, fail = 0;
+  let ok = 0, fail = 0, streak = 0;
   const top = (await get(`https://news.google.com/rss?${BASE}`)) || (await published('1d.json'))?.top || null;
   const all = {};
   for (const per of PERIODS) {
     const topics = {};
     let prev;
     for (const [id, q] of TOPICS) {
-      const items = await get(search(q, per));
-      if (items?.length) { topics[id] = items.slice(0, 50); ok++; continue; }
+      // Se o Google recusou 6 feeds seguidos (503/429), para de insistir nesta execução: os temas restantes
+      // ficam com a última publicação (ou, se nada deu certo, o site continua como está).
+      let items = null;
+      if (streak < 6) { await new Promise(r => setTimeout(r, 400)); items = await get(search(q, per)); }
+      if (items?.length) { topics[id] = items.slice(0, 50); ok++; streak = 0; continue; }
+      streak++;
+      if (streak === 6) console.error('Google recusou 6 feeds seguidos; usando a última publicação no resto');
       // Feed falhou ou veio vazio: mantém as notícias da última publicação desse tema.
       fail++;
       prev ??= (await published(per + '.json')) || {};
       topics[id] = (prev.topics?.[id] || []).filter(x => x && x.t && /^https:\/\//.test(x.l));
-      await new Promise(r => setTimeout(r, 400));
     }
     all[per] = { at: Date.now(), per, top: per === '1d' ? (top || []).slice(0, 30) : null, topics };
   }
   console.log(`feeds ok: ${ok}, falhas: ${fail}`);
-  if (ok === 0) process.exit(1);
+  if (ok === 0) { console.error('nenhum feed respondeu; o site publicado continua como está'); process.exit(1); }
 
   // Prioridade das imagens: o que aparece primeiro na tela (manchetes de hoje, topo de cada tema).
   const first = (per, n) => Object.values(all[per].topics).flatMap(a => a.slice(0, n));
