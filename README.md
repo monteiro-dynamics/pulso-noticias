@@ -8,7 +8,7 @@ App de notícias em português, por tema (Brasil, Mundo, Política, Economia, Ge
 - Quando já se sabe o endereço real da notícia, o app abre direto no site do veículo (sem passar pelo redirecionamento do Google). Se o feed de um tema falhar, o tema mantém as notícias da última publicação em vez de ficar vazio.
 - O app abre na hora com a última cópia guardada no aparelho e confere as novidades em seguida; se você estiver lendo mais abaixo, aparece o botão "Novas notícias" em vez de a página pular. Depois de abrir, os outros períodos baixam em segundo plano, e tudo (notícias, fontes e as últimas 300 miniaturas) fica disponível sem internet.
 - As fontes (Inter e Newsreader, licença SIL Open Font License) ficam em `site/fonts/`, sem depender do Google Fonts.
-- `.github/workflows/publicar.yml` roda o script a cada 30 minutos e publica a pasta `site/` no GitHub Pages.
+- `.github/workflows/publicar.yml` roda o script a cada 30 minutos (nos minutos 13 e 43; o GitHub pode atrasar) e publica a pasta `site/` no GitHub Pages.
 - `site/` é o app (PWA): pode ser instalado na tela inicial do celular.
 
 Para testar localmente: `node scripts/fetch-news.mjs && npx http-server site`.

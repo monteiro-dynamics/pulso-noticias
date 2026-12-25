@@ -4,7 +4,9 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: "*/30 * * * *"
+    # Reserva: o GitHub atrasa e pula muitas execuções agendadas (em dezembro, só umas 4 por dia).
+    # Quem garante a frequência é o job "proxima", lá embaixo. Minutos "quebrados" porque :00 e :30 são os mais congestionados.
+    - cron: "13,43 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -12,14 +14,13 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: pages
-  cancel-in-progress: false
-
 jobs:
   publicar:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
@@ -39,3 +40,21 @@ jobs:
           path: site
       - id: deploy
         uses: actions/deploy-pages@v4
+
+  # Espera ~25 min e dispara a próxima atualização. Assim as notícias saem a cada ~30 min,
+  # sem depender do agendamento do GitHub. Só existe uma espera por vez: uma nova cancela a anterior.
+  proxima:
+    needs: publicar
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      actions: write
+    concurrency:
+      group: proxima
+      cancel-in-progress: true
+    steps:
+      - run: sleep 1500
+      - run: gh workflow run publicar.yml --repo "$GITHUB_REPOSITORY" --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
